@@ -4,13 +4,13 @@
 
 ## Overview
 
-This project uses Python 3 and UDP sockets to create a small virtual network with two hosts and four routers. Each device has a virtual address and a UDP endpoint. Hosts communicate by sending packets through routers, which use static forwarding tables to determine where to send packets next.
+This project builds a custom mini-internet in Python 3. UDP sockets carry datagrams between processes, while our code defines the virtual addresses, packet protocol, forwarding behavior and end-to-end communication. The network has two hosts and four routers. Each device has a virtual address and a UDP endpoint. Hosts communicate through routers using configurable static forwarding tables.
 
 For the extension, we chose Track B: reliable transfer using a stop-and-wait protocol (see [Track B](#track-b-reliable-transfer)).
 
 ## Quick Start
 
-Requires Python 3.10 or newer. Developed and tested on Python 3.13 on macOS. Everything runs on your own computer over localhost, so no network connection is needed after setup.
+Requires Python 3.10 or newer. The project was developed using Python 3.13 and has been run on macOS and Windows. Everything runs on your own computer over localhost, so no external network connection is needed after setup.
 
 ### 1. Get the code
 
@@ -60,7 +60,7 @@ If you see `No module named 'scripts'` or `No module named 'src'`, you skipped t
 python -m pytest -q
 ```
 
-Expected: `231 passed`.
+Expected: `267 passed` for the latest version. Results may differ if new tests are added.
 
 ### 5. Watch the network run
 
@@ -335,7 +335,7 @@ Terminal 2 prints `stop-and-wait: 5/5 messages acknowledged, 1 retransmission, 0
 
 ## Packet Format
 
-Packets are JSON objects encoded as UTF-8 bytes (compact separators, ASCII only). A packet has exactly these six fields: missing fields, extra fields and repeated fields are all rejected.
+Packets are JSON objects encoded as UTF-8 bytes (compact separators, ASCII only). The program constructs packets with the following six required application fields. `encode_packet` attaches a seventh field, `checksum`, before transmission. `decode_packet` verifies and removes the checksum before returning the packet to the application. Missing, unexpected and repeated fields are rejected.
 
 | Field | Type and limits | Description |
 |---|---|---|
@@ -345,8 +345,11 @@ Packets are JSON objects encoded as UTF-8 bytes (compact separators, ASCII only)
 | `type` | one of `PROBE`, `ECHO`, `DATA`, `ACK` | Message type |
 | `message_id` | nonempty string, at most 64 characters | Matches a response to its request |
 | `payload` | string | Message content |
+| `checksum` | unsigned 32-bit integer, added on the wire | CRC32 of the other six fields; checked on receipt and recalculated when a router forwards a packet |
 
-An encoded packet cannot exceed 1,200 bytes. `src/packet.py` checks every packet on send and on receive and rejects malformed JSON, wrong types and oversized packets.
+The sender computes CRC32 over the six application fields serialized in a consistent, sorted-key JSON representation. The transmitted JSON includes the checksum. A receiver validates it and rejects missing, invalid or mismatched checksums. When a router decreases `hop_limit`, it recomputes the checksum before forwarding. This detects accidental packet changes but does not provide authentication or cryptographic integrity.
+
+An encoded packet, **including the checksum**, cannot exceed 1,200 bytes. `src/packet.py` checks every packet on send and on receive and rejects malformed JSON, wrong types and oversized packets.
 
 Probe IDs have the form `<host>-<session>-<n>`, for example `host1-3a3e3393-2` for the second probe of a run. The random session part stops a late echo from an earlier run from matching a new probe. An `ECHO` reuses its probe's `message_id` and `payload`.
 
@@ -510,7 +513,7 @@ python -m scripts.plot_results results/manual/baseline-check
 
 ## Wireshark Evidence
 
-[`results/wireshark/README.md`](results/wireshark/README.md) has the two packet captures and their write-up. One capture shows a probe and its echo hop by hop; the other shows a Track B retransmission. The write-up maps each UDP port to its device, explains the JSON fields, and matches every frame to a log line. It also explains how to take the captures.
+[`results/wireshark/README.md`](results/wireshark/README.md) documents two packet captures: one probe and its echo, and a Track B DATA retransmission. The write-up maps UDP ports to virtual devices, explains the seven transmitted JSON fields (including CRC32) and matches frames to logs. The Track B capture records frames 17–26 for message 3. Frame numbers for the core capture must be confirmed from the saved file before submission.
 
 ## Testing
 
@@ -521,6 +524,7 @@ python -m pytest -q
 The tests cover:
 
 - Packet encoding, decoding and validation
+- CRC32 checksum generation, verification and corruption rejection, including modified header fields, payloads and checksums
 - Configuration validation and the generated route configs
 - UDP communication
 - Host probe/echo communication, payload checks and timeouts
@@ -536,7 +540,7 @@ The tests cover:
 
 ## Module Interfaces
 
-- `src/packet.py`: Encodes, decodes and validates packets.
+- `src/packet.py`: Encodes, decodes and validates packets, adding and checking CRC32 checksums.
 - `src/config.py`: Loads and validates the network configuration.
 - `src/transport.py`: Handles sending and receiving packets over UDP.
 - `src/host.py`: Sends probes, responds with echoes and handles timeouts.
@@ -555,11 +559,11 @@ The tests cover:
 
 ## Track B: Reliable Transfer
 
-Track B adds reliable delivery on top of the network with a stop-and-wait protocol, plus a best-effort sender to compare it with. The code is in `src/reliable.py`. The packet format doesn't change.
+Track B adds reliable delivery on top of the network with a stop-and-wait protocol, plus a best-effort sender to compare it with. The code is in `src/reliable.py`. Track B reuses the same application packet fields and transmitted CRC32 checksum as the core network.
 
 ### Message IDs
 
-DATA and ACK packets use the existing six fields. The sequence number is part of the message ID, `<mode>-<transfer>-<n>`:
+DATA and ACK packets use the six application fields plus the transmitted `checksum` field. The sequence number is part of the message ID, `<mode>-<transfer>-<n>`:
 
 | Part | Meaning |
 |---|---|
@@ -814,7 +818,7 @@ Receiver-advertised flow control extends Go-Back-N by allowing the receiver to r
 - **Sender:** Initially sends one message to learn the available capacity, then limits transmission using its configured window and the advertised receiver window. It pauses when `rwnd` is zero and resumes when space becomes available.
 - **Lost updates:** ACK advertisements contain a version number to distinguish newer updates. If a window-opening advertisement is lost, the sender probes by resending previously acknowledged DATA, which the receiver recognizes as a duplicate. Probing stops after a bounded number of unsuccessful attempts.
 
-For example, `{"rwnd":2,"version":3}` advertises two free buffer slots. The existing six-field packet format remains unchanged because the advertisement is carried in the ACK payload.
+For example, `{"rwnd":2,"version":3}` advertises two free buffer slots. Flow control does not add new packet-header fields: it carries the advertisement inside the ACK payload, and the transmitted packet still includes its CRC32 checksum.
 
 ### Commands
 
@@ -873,7 +877,7 @@ All 24 transfers delivered their complete message sequences in order.
 
 ### Evidence and Limitations
 
-Automated tests in `tests/test_flow_control.py` verify buffer capacity, window advertisements, zero-window recovery, lost updates, bounded failure, input validation and end-to-end operation through the four-router network. The complete test suite passed all 231 tests.
+Automated tests in `tests/test_flow_control.py` verify buffer capacity, window advertisements, zero-window recovery, lost updates, bounded failure, input validation and end-to-end operation through the four-router network. The latest complete test run passed all 267 tests, including the checksum tests in `tests/test_packet.py`.
 
 The experimental evidence is in `results/flow-control/`, including `flow_runs.csv`, `flow_summary.csv`, standard Track B metrics and individual run logs.
 

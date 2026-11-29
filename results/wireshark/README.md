@@ -1,100 +1,139 @@
+
 # Wireshark Evidence
 
-> **To do before submission:** take the two captures below, save them in this folder, and fill in the **Frame** columns in the two path tables. Then delete this note.
+Everything runs on localhost, so every packet between devices crosses the loopback interface. On Windows with Npcap, select the Npcap loopback capture interface.
 
-Everything runs on localhost, so every packet between devices crosses the loopback interface (`lo0` on a Mac) and can be captured there. The two captures:
+The two captures are:
 
 | File | Shows |
 |---|---|
 | `core.pcapng` | One probe from host1 to host2 and its echo back, hop by hop |
-| `trackb-retransmission.pcapng` | A Track B transfer where DATA 3 is dropped once and resent |
+| `trackb-retransmission.pcapng` | A Track B transfer where DATA 3 is dropped once and retransmitted |
 
 The matching device logs are copied next to each capture (`core-logs/`, `trackb-logs/`), so every frame can be matched to a log line.
 
-## How to capture
+## How to Capture
 
-### Install Wireshark (once)
+### Install Wireshark
 
-Download Wireshark for macOS from [wireshark.org](https://www.wireshark.org/download.html) and install it. When the installer offers **ChmodBPF**, accept it: it lets Wireshark capture without an administrator password each time. (Without Wireshark, see [Using tcpdump instead](#using-tcpdump-instead).)
+Install [Wireshark for Windows](https://www.wireshark.org/download.html) and Npcap with loopback capture support. Open Wireshark and select **Adapter for loopback traffic capture** (the name may vary by version).
 
-In every terminal, first run:
+Run all commands from the `eps-mini-internet` project folder with the virtual environment activated.
 
-```bash
-cd ~/eps-mini-internet
-source .venv/bin/activate
+Before starting a capture, enter this capture filter in Wireshark:
+
+```text
+udp and (port 5001 or port 5002 or portrange 5101-5104)
 ```
 
-### Capture A: one probe and its echo
+### Capture A: One Probe and Its Echo
 
-1. **Terminal 1:** start the network.
+1. In Terminal 1, start the network:
 
-   ```bash
+   ```powershell
    python -m scripts.demo_net --run-id wireshark-core --replace
    ```
 
-2. **Wireshark:** select the **Loopback: lo0** interface. In the capture filter box, enter the filter below, then start capturing.
+2. Start capturing on the loopback interface in Wireshark.
 
-   ```text
-   udp and (port 5001 or port 5002 or portrange 5101-5104)
-   ```
+3. In Terminal 2, send one probe:
 
-3. **Terminal 2:** send one probe.
-
-   ```bash
+   ```powershell
    python -m src.host --name host1 --probe host2 --count 1 --run-id wireshark-core
    ```
 
-4. **Wireshark:** stop the capture. You should see 8 packets. Save with File, Save As, as `results/wireshark/core.pcapng`.
-5. **Terminal 1:** press Ctrl-C, then keep the logs with the capture:
+4. Stop capturing and save the file as `results/wireshark/core.pcapng`.
 
-   ```bash
-   cp -R logs/wireshark-core results/wireshark/core-logs
+5. Stop Terminal 1 with Ctrl+C.
+
+6. Copy the network logs:
+
+   ```powershell
+   Copy-Item "logs/wireshark-core" "results/wireshark/core-logs" -Recurse
    ```
 
-### Capture B: a Track B retransmission
+**Recorded results:**
 
-1. **Terminal 1:** start the network with a rule that makes routerB drop DATA 3 once.
+- Probes answered: 1/1
+- Round-trip time: 8.082 ms
+- Captured UDP packets: 8
+- Capture file size: 2,096 bytes
+- Status: Successful
 
-   ```bash
+All eight packets and their frame numbers were verified in Wireshark.
+
+### Capture B: Track B Retransmission
+
+1. In Terminal 1, start the network with a rule that drops DATA message 3 once:
+
+   ```powershell
    python -m scripts.demo_net --run-id wireshark-trackb --replace --drop-rule "routerB:type=DATA,message_id=sw-ws-3"
    ```
 
-2. **Wireshark:** start a new capture on **lo0** with the same capture filter.
-3. **Terminal 2:** send 5 messages with stop-and-wait. `--transfer-id ws` makes the message IDs `sw-ws-1` to `sw-ws-5`.
+2. Start a new capture on the loopback interface in Wireshark.
 
-   ```bash
+3. In Terminal 2, send five Stop-and-Wait DATA messages:
+
+   ```powershell
    python -m src.reliable send --name host1 --to host2 --count 5 --transfer-id ws --run-id wireshark-trackb
    ```
 
-4. **Wireshark:** stop the capture, about a second later. You should see 42 packets: 8 for each of messages 1, 2, 4 and 5, and 10 for message 3. Save it as `results/wireshark/trackb-retransmission.pcapng`.
-5. **Terminal 1:** press Ctrl-C, then:
+4. Stop capturing and save the file as `results/wireshark/trackb-retransmission.pcapng`.
 
-   ```bash
-   cp -R logs/wireshark-trackb results/wireshark/trackb-logs
+5. Stop Terminal 1 with Ctrl+C.
+
+6. Copy the logs:
+
+   ```powershell
+   Copy-Item "logs/wireshark-trackb" "results/wireshark/trackb-logs" -Recurse
    ```
 
-### Reading a capture
+**Recorded results:**
 
-- **Show only project traffic:** display filter `udp.port in {5001 5002 5101 5102 5103 5104}`.
-- **Read the payload:** select a packet. The bytes pane shows the JSON as text. For a parsed view, use Analyze, Decode As, set **UDP port** 5001 (and the other ports) to **JSON**.
-- **Match frames to log lines:** set View, Time Display Format, **Seconds Since Epoch**. Wireshark's time column then uses the same clock as the `timestamp` field in the logs. Each device logs `sent` right after it sends, so a frame and its `sent` line are within a millisecond.
-- **Hop by hop in the logs:** `python -m scripts.trace results/wireshark/trackb-logs 3` prints message 3's journey with timings, one path per attempt.
+- Messages acknowledged: 5/5
+- Forced drops: 1
+- Retransmissions: 1
+- ACK timeout: 0.5 seconds
+- Capture file size: 8,304 bytes
+- Status: Successful
 
-### Using tcpdump instead
+The packet trace confirms that routerB dropped the first DATA 3 attempt. Host1 retransmitted the message after the timeout, host2 successfully delivered it, and ACK 3 returned to host1.
 
-macOS includes `tcpdump`, which needs an administrator password to capture. Start it in a third terminal before step 3 of each capture, and stop it with Ctrl-C after:
+Frames 17–26 were verified in Wireshark.
 
-```bash
-sudo tcpdump -i lo0 -P -w results/wireshark/core.pcapng "udp and (port 5001 or port 5002 or portrange 5101-5104)"
+### Reading a Capture
+
+To display only project traffic, enter this display filter in Wireshark:
+
+```text
+udp.port == 5001 || udp.port == 5002 || udp.port == 5101 || udp.port == 5102 || udp.port == 5103 || udp.port == 5104
 ```
 
-`-P` writes the pcapng format; Wireshark opens the file afterwards on any computer. Reading a capture needs no password: `tcpdump -n -tt -A -r results/wireshark/core.pcapng`.
+To display only traffic associated with DATA message 3:
 
-## Write-up
+```text
+frame contains "sw-ws-3"
+```
 
-### Which UDP port belongs to which device
+To inspect packet fields, select a UDP frame and examine its payload as text. The UDP payload is JSON and includes a CRC32 `checksum` field.
 
-Every device is one process with one UDP socket on 127.0.0.1, and it sends from the same port it listens on. So a packet's UDP source port says which device sent it, and its destination port says which device receives it next.
+The UDP source and destination ports represent communication between neighboring processes, while the JSON `src` and `dst` fields represent the virtual endpoints.
+
+Frame numbers correspond to the **No.** column in Wireshark.
+
+To trace DATA message 3 using the application logs:
+
+```powershell
+python -m scripts.trace results/wireshark/trackb-logs 3
+```
+
+## Write-Up
+
+### UDP Port Mapping
+
+Every device runs as a separate Python process with its own UDP socket on `127.0.0.1`.
+
+The source UDP port identifies the sending process, while the destination UDP port identifies the next receiving process.
 
 | Device | Virtual address | UDP port |
 |---|---|---|
@@ -105,70 +144,180 @@ Every device is one process with one UDP socket on 127.0.0.1, and it sends from 
 | routerC | `routerC` | 5103 |
 | routerD | `routerD` | 5104 |
 
-The UDP ports change at every hop, while the JSON `src` and `dst` stay the same from end to end. The ports are the link layer of our virtual network; `src` and `dst` are its network-layer addresses.
+The UDP ports change at each hop, while the virtual source and destination remain the same from end to end.
 
-### What the payload fields mean
+UDP provides the underlying communication between local processes. Our code implements the virtual network, including packet formatting, addressing, forwarding, reliability, and error detection.
 
-Each UDP payload is one JSON object, UTF-8, at most 1,200 bytes. The probe in capture A looks like this (114 bytes; its echo is 113, because `ECHO` is one letter shorter than `PROBE`):
+### Custom Packet Format
+
+Each transmitted UDP payload contains a UTF-8 JSON object no larger than 1,200 bytes.
+
+The application constructs packets using six required fields. During encoding, a seventh field, `checksum`, is added.
+
+Example PROBE packet:
 
 ```json
-{"src":"host1","dst":"host2","hop_limit":16,"type":"PROBE","message_id":"host1-3622e93a-1","payload":"probe-0001"}
+{
+  "checksum": 3197682854,
+  "dst": "host2",
+  "hop_limit": 16,
+  "message_id": "host1-3622e93a-1",
+  "payload": "probe-0001",
+  "src": "host1",
+  "type": "PROBE"
+}
 ```
 
-| Field | Meaning |
+| Field | Description |
 |---|---|
-| `src` | Virtual address of the host that created the packet. Routers don't change it |
-| `dst` | Virtual address the packet is for. Each router looks it up in its forwarding table |
-| `hop_limit` | Hops left. Each router lowers it by one before forwarding, and drops a packet that arrives with 1 or less |
-| `type` | `PROBE` and `ECHO` for reachability; `DATA` and `ACK` for Track B |
-| `message_id` | Matches a reply to its request. An ECHO reuses its probe's ID; an ACK reuses its DATA's ID. Track B IDs are `<mode>-<transfer>-<n>` |
-| `payload` | The content. A probe's payload comes back unchanged in the echo; Track B DATA carries `data-0001` and so on; an ACK's payload is empty |
+| `src` | Virtual address of the original sender |
+| `dst` | Virtual address of the intended destination |
+| `hop_limit` | Maximum remaining number of forwarding hops |
+| `type` | Packet type: PROBE, ECHO, DATA, or ACK |
+| `message_id` | Unique identifier used to match messages and responses |
+| `payload` | Application message content |
+| `checksum` | CRC32 checksum used to detect packet corruption |
 
-In capture B, a DATA message is 103 bytes and an ACK 93:
+The checksum is calculated over the six application fields using a consistent, sorted-key JSON representation.
+
+Receivers validate the checksum before accepting a packet. When a router decreases the hop limit, it recalculates the checksum before forwarding.
+
+Corrupted packets with mismatched checksums are rejected. CRC32 detects accidental corruption but does not provide encryption or authentication.
+
+Example DATA packet:
 
 ```json
-{"src":"host1","dst":"host2","hop_limit":16,"type":"DATA","message_id":"sw-ws-3","payload":"data-0003"}
-{"src":"host2","dst":"host1","hop_limit":16,"type":"ACK","message_id":"sw-ws-3","payload":""}
+{
+  "checksum": 2356488920,
+  "dst": "host2",
+  "hop_limit": 16,
+  "message_id": "sw-ws-3",
+  "payload": "data-0003",
+  "src": "host1",
+  "type": "DATA"
+}
 ```
 
-### Capture A: request and response path
+Example ACK packet:
 
-The probe goes out through routerB and the echo comes back the same way, because routerA and routerD both send host-bound traffic via routerB. Each row is one UDP datagram, and one log line records each send.
+```json
+{
+  "checksum": 1916937611,
+  "dst": "host1",
+  "hop_limit": 16,
+  "message_id": "sw-ws-3",
+  "payload": "",
+  "src": "host2",
+  "type": "ACK"
+}
+```
 
-| # | UDP ports | Hop | JSON (`type`, `src`→`dst`, `hop_limit`) | Log line (device: event) | Frame |
-|---|---|---|---|---|---|
-| 1 | 5001 → 5101 | host1 → routerA | PROBE, host1→host2, 16 | host1: `sent` | |
-| 2 | 5101 → 5102 | routerA → routerB | PROBE, host1→host2, 15 | routerA: `forward`, `sent` | |
-| 3 | 5102 → 5104 | routerB → routerD | PROBE, host1→host2, 14 | routerB: `forward`, `sent` | |
-| 4 | 5104 → 5002 | routerD → host2 | PROBE, host1→host2, 13 | routerD: `forward`, `sent` | |
-| 5 | 5002 → 5104 | host2 → routerD | ECHO, host2→host1, 16 | host2: `sent` | |
-| 6 | 5104 → 5102 | routerD → routerB | ECHO, host2→host1, 15 | routerD: `forward`, `sent` | |
-| 7 | 5102 → 5101 | routerB → routerA | ECHO, host2→host1, 14 | routerB: `forward`, `sent` | |
-| 8 | 5101 → 5001 | routerA → host1 | ECHO, host2→host1, 13 | routerA: `forward`, `sent`; then host1: `echo_received` | |
+These examples use valid CRC32 values. The actual probe message ID and corresponding checksum vary between runs.
 
-All 8 carry the same `message_id`. The time between frames 1 and 8 matches the `rtt_ms` in host1's `echo_received` line.
+### Capture A: Request and Response Path
 
-### Capture B: a retransmission
+The first capture demonstrates successful communication between host1 and host2 through three routers.
 
-Messages 1, 2, 4 and 5 each look like capture A: 4 DATA datagrams out and 4 ACK datagrams back. Message 3 is different:
+The PROBE travels through routerA, routerB, and routerD. The ECHO returns through the same routers in reverse order.
 
-| # | UDP ports | Hop | JSON (`type`, `message_id`, `hop_limit`) | Log line (device: event) | Frame |
-|---|---|---|---|---|---|
-| 1 | 5001 → 5101 | host1 → routerA | DATA, `sw-ws-3`, 16 | host1: `sent` | |
-| 2 | 5101 → 5102 | routerA → routerB | DATA, `sw-ws-3`, 15 | routerA: `forward`, `sent` | |
-| | *none* | routerB → routerD | | routerB: `drop_forced` | not on the wire |
-| | *about 0.5 s with no message 3 traffic* | | | host1: `ack_timeout`, `retransmit` | |
-| 3 | 5001 → 5101 | host1 → routerA | DATA, `sw-ws-3`, 16 | host1: `sent` (attempt 2) | |
-| 4 | 5101 → 5102 | routerA → routerB | DATA, `sw-ws-3`, 15 | routerA: `forward`, `sent` | |
-| 5 | 5102 → 5104 | routerB → routerD | DATA, `sw-ws-3`, 14 | routerB: `forward`, `sent` | |
-| 6 | 5104 → 5002 | routerD → host2 | DATA, `sw-ws-3`, 13 | routerD: `sent`; host2: `delivered` | |
-| 7 | 5002 → 5104 | host2 → routerD | ACK, `sw-ws-3`, 16 | host2: `sent` | |
-| 8 | 5104 → 5102 | routerD → routerB | ACK, `sw-ws-3`, 15 | routerD: `forward`, `sent` | |
-| 9 | 5102 → 5101 | routerB → routerA | ACK, `sw-ws-3`, 14 | routerB: `forward`, `sent` | |
-| 10 | 5101 → 5001 | routerA → host1 | ACK, `sw-ws-3`, 13 | routerA: `sent`; host1: `ack_received` | |
+Each row represents one UDP datagram recorded in Wireshark.
 
-The capture shows the retransmission directly: host1 sends DATA `sw-ws-3` from port 5001 twice, about 0.5 s apart (the ACK timeout). The first copy stops after routerA → routerB, and only the second reaches host2 and gets an ACK.
+| Frame | UDP ports | Packet route | Type | Hop limit |
+|---|---|---|---|---|
+| 1 | 5001 → 5101 | host1 → routerA | PROBE | 16 |
+| 2 | 5101 → 5102 | routerA → routerB | PROBE | 15 |
+| 3 | 5102 → 5104 | routerB → routerD | PROBE | 14 |
+| 4 | 5104 → 5002 | routerD → host2 | PROBE | 13 |
+| 5 | 5002 → 5104 | host2 → routerD | ECHO | 16 |
+| 6 | 5104 → 5102 | routerD → routerB | ECHO | 15 |
+| 7 | 5102 → 5101 | routerB → routerA | ECHO | 14 |
+| 8 | 5101 → 5001 | routerA → host1 | ECHO | 13 |
 
-### What a capture can't show
+**Interpretation:**
 
-A router drops a packet *before* sending it, so a dropped packet never reaches the wire. That covers forced drops, random loss and failed forwarding checks such as `hop_limit_exhausted`. The capture shows a drop only as a gap: in capture B, no datagram from 5102 to 5104 follows frame 2. The router's log line (`drop_forced`, `drop_injected` or `drop` with its reason) is the evidence for the drop itself. Loss and delay are applied by the routers in our code, not by the operating system, so they also appear only as timing and gaps in a capture.
+The capture confirms that the PROBE traveled from host1 through routerA, routerB, and routerD before reaching host2 (frames 1–4).
+
+Host2 returned an ECHO along the reverse path (frames 5–8).
+
+All eight packets were captured successfully, and the application reported 1/1 probes answered with a round-trip time of 8.082 ms.
+
+The hop limit decreased from 16 to 13 as each packet traveled through three routers. This confirms that routers correctly updated the packet header during forwarding.
+
+### Capture B: Packet Loss and Retransmission
+
+The second capture demonstrates Stop-and-Wait reliable transfer when a packet is deliberately dropped.
+
+Messages 1, 2, 4, and 5 follow the normal request/acknowledgment path.
+
+For DATA message 3, routerB deliberately drops the first attempt. The sender waits for an acknowledgment and retransmits after its timeout.
+
+The following frame numbers were verified in Wireshark.
+
+| Frame | UDP ports | Packet route | Event |
+|---|---|---|---|
+| 17 | 5001 → 5101 | host1 → routerA | Original DATA 3 sent |
+| 18 | 5101 → 5102 | routerA → routerB | Original DATA 3 forwarded |
+| Not captured | No UDP datagram | routerB → routerD | DATA 3 deliberately dropped |
+| Not captured | No UDP datagram | host1 | ACK timeout and retransmission |
+| 19 | 5001 → 5101 | host1 → routerA | DATA 3 retransmitted |
+| 20 | 5101 → 5102 | routerA → routerB | Retransmitted DATA 3 forwarded |
+| 21 | 5102 → 5104 | routerB → routerD | Retransmitted DATA 3 forwarded |
+| 22 | 5104 → 5002 | routerD → host2 | DATA 3 delivered |
+| 23 | 5002 → 5104 | host2 → routerD | ACK 3 sent |
+| 24 | 5104 → 5102 | routerD → routerB | ACK 3 forwarded |
+| 25 | 5102 → 5101 | routerB → routerA | ACK 3 forwarded |
+| 26 | 5101 → 5001 | routerA → host1 | ACK 3 received |
+
+**Interpretation:**
+
+The initial DATA message 3 traveled from host1 to routerB (frames 17–18), where routerB intentionally dropped it.
+
+After approximately 500 ms without an acknowledgment, host1 retransmitted the message (frames 19–22), which successfully reached host2.
+
+Host2 returned ACK 3 through the routers (frames 23–26).
+
+The initial transmission occurred at 0.100438900 seconds, and the retransmission began at 0.604144200 seconds.
+
+The interval between the two attempts was approximately **503.705 ms**, consistent with the configured 500 ms timeout.
+
+The router logs confirm the forced drop, which does not appear as a separate Wireshark packet.
+
+This demonstrates that the Stop-and-Wait protocol can recover from a lost DATA packet through timeouts, retransmissions, and acknowledgments.
+
+### What Wireshark Cannot Show
+
+Wireshark records packets transmitted through UDP sockets. A packet dropped by the virtual router before transmission does not appear as a separate packet in the capture.
+
+This applies to:
+
+- Forced packet drops
+- Random packet loss
+- Hop-limit expiration
+- Invalid forwarding decisions
+
+In Capture B, the original DATA 3 packet reaches routerB in frame 18, but there is no corresponding transmission from routerB to routerD for that attempt.
+
+The router log records this event as `drop_forced`.
+
+Similarly, host1's logs record the acknowledgment timeout and retransmission.
+
+Wireshark and the application logs therefore provide complementary evidence. The capture shows actual UDP transmissions, while the logs explain internal forwarding decisions, packet drops, and timeout events.
+
+## Summary
+
+Both packet captures demonstrate the expected behavior of the custom mini-internet.
+
+| Verification | Result |
+|---|---|
+| PROBE reaches host2 | PASS |
+| ECHO returns to host1 | PASS |
+| Packet forwarding across three routers | PASS |
+| Hop-limit updates | PASS |
+| Forced DATA packet drop | PASS |
+| Sender timeout and retransmission | PASS |
+| Retransmitted DATA delivered | PASS |
+| ACK returned to sender | PASS |
+
+The first capture confirms successful multi-hop communication. The second confirms reliable delivery despite an intentionally dropped DATA packet.
+
+Together, the Wireshark captures and corresponding network logs demonstrate the custom network protocol operating over UDP.

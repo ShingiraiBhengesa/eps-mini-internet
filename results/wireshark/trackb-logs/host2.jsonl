@@ -1,0 +1,16 @@
+{"run_id":"wireshark-trackb","device":"host2","timestamp":1795990897.179901,"event":"started","mode":"serve","endpoint":"127.0.0.1:5002","gateway":"routerD","hop_limit":16}
+{"run_id":"wireshark-trackb","device":"host2","timestamp":1795990936.0814629,"event":"received","message_id":"sw-ws-1","type":"DATA","src":"host1","dst":"host2","hop_limit":13}
+{"run_id":"wireshark-trackb","device":"host2","timestamp":1795990936.0815613,"event":"delivered","message_id":"sw-ws-1","type":"DATA","src":"host1","dst":"host2","hop_limit":13,"seq":1,"mode":"stopwait"}
+{"run_id":"wireshark-trackb","device":"host2","timestamp":1795990936.081723,"event":"sent","message_id":"sw-ws-1","type":"ACK","src":"host2","dst":"host1","hop_limit":16,"next_hop":"routerD"}
+{"run_id":"wireshark-trackb","device":"host2","timestamp":1795990936.1298423,"event":"received","message_id":"sw-ws-2","type":"DATA","src":"host1","dst":"host2","hop_limit":13}
+{"run_id":"wireshark-trackb","device":"host2","timestamp":1795990936.1299567,"event":"delivered","message_id":"sw-ws-2","type":"DATA","src":"host1","dst":"host2","hop_limit":13,"seq":2,"mode":"stopwait"}
+{"run_id":"wireshark-trackb","device":"host2","timestamp":1795990936.1301694,"event":"sent","message_id":"sw-ws-2","type":"ACK","src":"host2","dst":"host1","hop_limit":16,"next_hop":"routerD"}
+{"run_id":"wireshark-trackb","device":"host2","timestamp":1795990936.6829731,"event":"received","message_id":"sw-ws-3","type":"DATA","src":"host1","dst":"host2","hop_limit":13}
+{"run_id":"wireshark-trackb","device":"host2","timestamp":1795990936.683034,"event":"delivered","message_id":"sw-ws-3","type":"DATA","src":"host1","dst":"host2","hop_limit":13,"seq":3,"mode":"stopwait"}
+{"run_id":"wireshark-trackb","device":"host2","timestamp":1795990936.683162,"event":"sent","message_id":"sw-ws-3","type":"ACK","src":"host2","dst":"host1","hop_limit":16,"next_hop":"routerD"}
+{"run_id":"wireshark-trackb","device":"host2","timestamp":1795990936.7744584,"event":"received","message_id":"sw-ws-4","type":"DATA","src":"host1","dst":"host2","hop_limit":13}
+{"run_id":"wireshark-trackb","device":"host2","timestamp":1795990936.7745576,"event":"delivered","message_id":"sw-ws-4","type":"DATA","src":"host1","dst":"host2","hop_limit":13,"seq":4,"mode":"stopwait"}
+{"run_id":"wireshark-trackb","device":"host2","timestamp":1795990936.7749183,"event":"sent","message_id":"sw-ws-4","type":"ACK","src":"host2","dst":"host1","hop_limit":16,"next_hop":"routerD"}
+{"run_id":"wireshark-trackb","device":"host2","timestamp":1795990936.7843707,"event":"received","message_id":"sw-ws-5","type":"DATA","src":"host1","dst":"host2","hop_limit":13}
+{"run_id":"wireshark-trackb","device":"host2","timestamp":1795990936.7844923,"event":"delivered","message_id":"sw-ws-5","type":"DATA","src":"host1","dst":"host2","hop_limit":13,"seq":5,"mode":"stopwait"}
+{"run_id":"wireshark-trackb","device":"host2","timestamp":1795990936.78469,"event":"sent","message_id":"sw-ws-5","type":"ACK","src":"host2","dst":"host1","hop_limit":16,"next_hop":"routerD"}
